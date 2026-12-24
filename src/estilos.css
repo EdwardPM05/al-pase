@@ -142,3 +142,4 @@ section > .fuerte { width: 100%; margin-top: 0.8rem; }
   nav { left: 50%; right: auto; translate: -50% 0; bottom: 1rem; border-radius: 12px; width: 26rem; box-shadow: 0 12px 30px -10px rgb(10 40 30 / 0.6); }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (max-width: 759px) { html { scrollbar-width: none; } }
