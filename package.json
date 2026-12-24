@@ -1,0 +1,32 @@
+{
+  "name": "al-pase",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Salón, cocina y caja de un restaurante en una sola app que sigue funcionando sin internet.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "sala": "node servidor/sala.ts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fontsource-variable/sofia-sans-condensed": "^5.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
+    "@vitejs/plugin-react": "^6.4.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}
