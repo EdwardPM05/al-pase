@@ -90,7 +90,13 @@ if (clave) {
       mandar({ m: "tengo", v: bitacora.vector(), responde: true });
       avisar();
     };
-    ws.onmessage = (e) => recibir(JSON.parse(e.data));
+    ws.onmessage = (e) => {
+      try {
+        recibir(JSON.parse(e.data));
+      } catch {
+        /* un mensaje cortado no detiene la sala: lo que falte llega en el siguiente saludo */
+      }
+    };
     ws.onclose = () => {
       mandar = () => {};
       conexion = "sin conexión";

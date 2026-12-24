@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { ESTACIONES, plato } from "../src/motor/carta";
 import { planificar } from "../src/motor/cocina";
-import { porAsiento, repartir } from "../src/motor/cuenta";
+import { cierre, exceso, pagadoPor, porAsiento, repartir } from "../src/motor/cuenta";
 import { choques, pagado, reconstruir, total } from "../src/motor/estado";
 import { Bitacora, esEvento, ordenar, type Evento, type Hecho } from "../src/motor/eventos";
 import { servicioDeMuestra } from "../src/motor/muestra";
 import { atender } from "../src/motor/red";
+import { caben } from "../src/ui";
 
 const T0 = 1_800_000_000_000;
 const MIN = 60000;
@@ -54,6 +55,13 @@ describe("bitácora", () => {
     expect(esEvento(bueno)).toBe(true);
     const malos: unknown[] = [null, "x", {}, { ...bueno, ap: "<script>" }, { ...bueno, n: 1.5 }, { ...bueno, h: { t: "borrar-todo" } }, { ...bueno, h: { ...bueno.h, x: "a".repeat(900) } }];
     expect(malos.filter(esEvento)).toEqual([]);
+    const pide = { t: "pedir", cuenta: "c", item: "i", plato: "lomo", asiento: 1 };
+    const cobra = { t: "pagar", cuenta: "c", monto: 100, medio: "yape", de: "Todo" };
+    const alergia = { t: "alergia", cuenta: "c", asiento: 1, alergeno: "maní", si: true };
+    expect([pide, { ...pide, nota: "sin cebolla" }, cobra, alergia].every((h) => esEvento({ ...bueno, h }))).toBe(true);
+    const torcidos = [{ ...pide, asiento: "1" }, { ...pide, nota: 5 }, { ...pide, nota: "a".repeat(200) }, { ...pide, item: "<b>" }, { ...cobra, monto: -5 }, { ...cobra, monto: 0.5 }, { ...cobra, medio: "bitcoin" }, { ...alergia, alergeno: "aire" }, { ...alergia, si: "no" }, { t: "constructor" }, []];
+    expect(torcidos.filter((h) => esEvento({ ...bueno, h }))).toEqual([]);
+    expect(esEvento({ ...bueno, l: Number.MAX_SAFE_INTEGER })).toBe(false); // dejaría sin orden a los demás
     expect(atender(new Bitacora("b"), { m: "tengo", v: { __proto__: 1 } }).nuevos).toEqual([]);
   });
 });
@@ -83,6 +91,33 @@ describe("salón", () => {
   it("cruza alergias con el plato, y con toda la mesa si es para compartir", () => {
     const c = reconstruir(armar([abrir("c", 1), { t: "alergia", cuenta: "c", asiento: 2, alergeno: "maní", si: true }]).todos()).cuentas.get("c")!;
     expect([choques(c, "aji", 2), choques(c, "aji", 1), choques(c, "anticuchos", 0)]).toEqual([["maní"], [], ["maní"]]);
+  });
+});
+
+describe("cambios a mitad de servicio", () => {
+  it("la cuenta se muda a una mesa libre, y no a una ocupada", () => {
+    const base: Hecho[] = [abrir("c", 1), abrir("d", 2), pedir("c", "i", "lomo"), { t: "marchar", cuenta: "c", tiempo: 2 }];
+    const libre = reconstruir(armar([...base, { t: "mover", cuenta: "c", mesa: 4 }]).todos());
+    expect([libre.mesas.get(4), libre.mesas.has(1), planificar(libre, T0)[0]!.mesa]).toEqual(["c", false, 4]);
+    const ocupada = reconstruir(armar([...base, { t: "mover", cuenta: "c", mesa: 2 }]).todos());
+    expect([ocupada.mesas.get(1), ocupada.mesas.get(2)]).toEqual(["c", "d"]);
+  });
+  it("un plato marcado listo por error vuelve al fuego, pero uno servido no", () => {
+    const base: Hecho[] = [abrir("c", 1), pedir("c", "i", "lomo"), { t: "marchar", cuenta: "c", tiempo: 2 }, { t: "empezar", item: "i" }, { t: "listo", item: "i" }];
+    const de = (h: Hecho[]) => reconstruir(armar(h).todos()).cuentas.get("c")!.items[0]!;
+    expect(de([...base, { t: "devolver", item: "i" }])).toMatchObject({ estado: "empezado", desde: { empezado: T0 + 3 } });
+    expect(de([...base, { t: "servir", item: "i" }, { t: "devolver", item: "i" }]).estado).toBe("servido");
+  });
+  it("a quien pagó y pidió algo más solo se le cobra la diferencia, y se nota si se cobró de más", () => {
+    const pago: Hecho = { t: "pagar", cuenta: "c", monto: 600, medio: "yape", de: "Persona 1" };
+    const c = reconstruir(armar([abrir("c", 1), pedir("c", "a", "agua"), pago, pedir("c", "b", "chicha")]).todos()).cuentas.get("c")!;
+    expect(porAsiento(c)[0]!.monto - pagadoPor(c, "Persona 1")).toBe(900);
+    expect(exceso(c)).toBe(0);
+    expect(exceso(reconstruir(armar([abrir("c", 1), pedir("c", "a", "agua"), pago, pago]).todos()).cuentas.get("c")!)).toBe(600);
+  });
+  it("el cierre cuadra con lo cobrado", () => {
+    const e = reconstruir(armar([abrir("c", 1), pedir("c", "a", "agua"), pedir("c", "b", "agua"), { t: "pagar", cuenta: "c", monto: 700, medio: "yape", de: "x" }, { t: "pagar", cuenta: "c", monto: 500, medio: "efectivo", de: "y" }]).todos());
+    expect(cierre(e)).toMatchObject({ cobrado: 1200, medios: { yape: 700, efectivo: 500, tarjeta: 0 }, promedio: 600, platos: [{ id: "agua", n: 2, monto: 1200 }] });
   });
 });
 
@@ -142,5 +177,14 @@ describe("cuenta", () => {
     const e = reconstruir(servicioDeMuestra(T0) as Evento[]);
     expect([...e.mesas.keys()].sort((a, b) => a - b)).toEqual([1, 3, 5, 7, 9]);
     expect(planificar(e, T0).length).toBeGreaterThan(2);
+  });
+});
+
+describe("lo que cabe en la mesa", () => {
+  it("muestra todo si entra y, si no, deja sitio para el aviso", () => {
+    expect(caben(2, 105, 50, 40)).toBe(2);
+    expect(caben(5, 105, 50, 40)).toBe(1);
+    expect(caben(5, 300, 74, 40)).toBe(3);
+    expect(caben(3, 30, 50, 40)).toBe(0);
   });
 });

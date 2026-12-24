@@ -1,0 +1,26 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Miniaturas de los platos</title>
+<style>body{margin:0;background:#1a4436;color:#fff;font:14px sans-serif;display:grid;grid-template-columns:repeat(6,1fr);gap:4px}img{width:100%;display:block}</style>
+<script type="module">
+  // Dibuja cada plato 3D una vez y, si se pasa ?guardar, reemplaza las imágenes de public/platos.
+  import { montarEstudio } from "/src/platos3d/estudio.ts";
+  import { RECETAS } from "/src/platos3d/recetas3d.ts";
+  const c = document.createElement("canvas");
+  const e = montarEstudio(c, false);
+  e.medir(560, 420, 1);
+  const guardar = new URLSearchParams(location.search).has("guardar");
+  for (const id of Object.keys(RECETAS)) {
+    const t = performance.now();
+    e.poner(id);
+    e.giro.rotation.y = 0.12;
+    e.pintar();
+    const b = await new Promise((r) => c.toBlob(r, "image/webp", 0.86));
+    const f = document.createElement("figure");
+    f.style.margin = 0;
+    f.innerHTML = `<img src="${URL.createObjectURL(b)}">${id} ${Math.round(performance.now() - t)} ms, ${Math.round(b.size / 1024)} KB, ${e.render.info.render.triangles} tri`;
+    document.body.append(f);
+    if (guardar) await fetch(`/__miniatura/${id}`, { method: "POST", body: b });
+  }
+  document.title = "listo";
+</script>

@@ -1,4 +1,4 @@
-import type { Alergeno, Tiempo } from "./carta.ts";
+import { ALERGENOS, type Alergeno, type Tiempo } from "./carta.ts";
 
 export type Medio = "efectivo" | "tarjeta" | "yape";
 
@@ -10,10 +10,12 @@ export type Hecho =
   | { t: "marchar"; cuenta: string; tiempo: Tiempo }
   | { t: "empezar"; item: string }
   | { t: "listo"; item: string }
+  | { t: "devolver"; item: string }
   | { t: "servir"; item: string }
   | { t: "alergia"; cuenta: string; asiento: number; alergeno: Alergeno; si: boolean }
   | { t: "agotar"; plato: string; si: boolean }
   | { t: "pagar"; cuenta: string; monto: number; medio: Medio; de: string }
+  | { t: "mover"; cuenta: string; mesa: number }
   | { t: "cerrar"; cuenta: string };
 
 export interface Evento {
@@ -56,7 +58,7 @@ export class Bitacora {
 
   /** Une eventos ajenos y devuelve los que eran nuevos. Los que llegan salteados esperan a su anterior. */
   unir(eventos: Evento[]): Evento[] {
-    for (const e of eventos) if (e.n > (this.porAparato.get(e.ap)?.length ?? 0)) this.espera.set(`${e.ap}:${e.n}`, e);
+    for (const e of eventos) if (e.n > (this.porAparato.get(e.ap)?.length ?? 0)) if (this.espera.size < 20000) this.espera.set(`${e.ap}:${e.n}`, e);
     const nuevos: Evento[] = [];
     let avanza = true;
     while (avanza) {
@@ -95,14 +97,44 @@ export class Bitacora {
   }
 }
 
-const HECHOS = new Set(["abrir", "pedir", "quitar", "marchar", "empezar", "listo", "servir", "alergia", "agotar", "pagar", "cerrar"]);
+type Prueba = (x: unknown) => boolean;
+const id: Prueba = (x) => typeof x === "string" && /^[\w-]{1,40}$/.test(x);
+const entre = (a: number, b: number): Prueba => (x) => Number.isSafeInteger(x) && (x as number) >= a && (x as number) <= b;
+const texto = (n: number): Prueba => (x) => typeof x === "string" && x.length <= n;
+const siNo: Prueba = (x) => typeof x === "boolean";
+const uno = (l: readonly unknown[]): Prueba => (x) => l.includes(x);
+const quizas = (p: Prueba): Prueba => (x) => x === undefined || p(x);
 
-/** Lo que llega por la red no es de confianza: se revisa la forma antes de unirlo. */
+/** Qué campos acepta cada hecho. Cualquier otro campo, o uno con otra forma, lo invalida. */
+const CAMPOS: { [T in Hecho["t"]]: Record<Exclude<keyof Extract<Hecho, { t: T }>, "t">, Prueba> } = {
+  abrir: { cuenta: id, mesa: entre(1, 99), personas: entre(1, 20) },
+  pedir: { cuenta: id, item: id, plato: id, asiento: entre(0, 20), nota: quizas(texto(140)) },
+  quitar: { item: id },
+  marchar: { cuenta: id, tiempo: entre(0, 3) },
+  empezar: { item: id },
+  listo: { item: id },
+  devolver: { item: id },
+  servir: { item: id },
+  alergia: { cuenta: id, asiento: entre(0, 20), alergeno: uno(ALERGENOS), si: siNo },
+  agotar: { plato: id, si: siNo },
+  pagar: { cuenta: id, monto: entre(1, 10_000_000), medio: uno(["efectivo", "tarjeta", "yape"]), de: texto(40) },
+  mover: { cuenta: id, mesa: entre(1, 99) },
+  cerrar: { cuenta: id },
+};
+function esHecho(x: unknown): x is Hecho {
+  if (typeof x !== "object" || !x || Array.isArray(x)) return false;
+  const h = x as Record<string, unknown>;
+  if (typeof h.t !== "string" || !Object.hasOwn(CAMPOS, h.t)) return false;
+  const campos = CAMPOS[h.t as Hecho["t"]] as Record<string, Prueba>;
+  return Object.keys(h).every((k) => k === "t" || Object.hasOwn(campos, k)) && Object.entries(campos).every(([k, p]) => p(h[k]));
+}
+
+/** Tope del reloj de orden: sin él, un solo evento con un número enorme dejaría a los demás sin poder anotar. */
+const TOPE = 1e9;
+
+/** Lo que llega por la red no es de confianza: se revisa campo por campo antes de unirlo. */
 export function esEvento(x: unknown): x is Evento {
   if (typeof x !== "object" || !x) return false;
   const e = x as Partial<Evento>;
-  return (
-    typeof e.ap === "string" && /^[\w-]{1,24}$/.test(e.ap) && Number.isSafeInteger(e.n) && e.n! > 0 && Number.isSafeInteger(e.l) && e.l! > 0 && Number.isFinite(e.hora) &&
-    typeof e.h === "object" && !!e.h && HECHOS.has(e.h.t) && JSON.stringify(e.h).length < 600
-  );
+  return typeof e.ap === "string" && /^[\w-]{1,24}$/.test(e.ap) && entre(1, TOPE)(e.n) && entre(1, TOPE)(e.l) && Number.isFinite(e.hora) && Math.abs(e.hora!) < 1e14 && esHecho(e.h);
 }

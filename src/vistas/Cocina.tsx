@@ -3,6 +3,7 @@ import { CARTA, ESTACIONES, plato, TIEMPOS, type Estacion } from "../motor/carta
 import type { Comanda, Turno } from "../motor/cocina";
 import type { Estado } from "../motor/estado";
 import { adelantar, anotar, esMuestra } from "../sala";
+import { foto3d } from "../platos3d/Plato3D";
 import { Icono, minutos } from "../ui";
 
 export function Cocina({ estado, ahora, comandas }: { estado: Estado; ahora: number; comandas: Comanda[] }) {
@@ -56,6 +57,7 @@ export function Cocina({ estado, ahora, comandas }: { estado: Estado; ahora: num
       <div className="riel">
         {activas.map((c) => {
           const lleva = minutos(ahora - c.marchada);
+          const alergias = Object.entries(estado.cuentas.get(c.cuenta)?.alergias ?? {}).filter(([, l]) => l.length);
           return (
             <article key={c.cuenta + c.tiempo} className={lleva >= 25 ? "tarde" : ""}>
               <header>
@@ -65,6 +67,11 @@ export function Cocina({ estado, ahora, comandas }: { estado: Estado; ahora: num
               <p>
                 {c.sale - ahora < 30000 ? "Sale ya" : <>Sale en <b>{minutos(c.sale - ahora)} min</b></>}, lleva {lleva}
               </p>
+              {alergias.map(([quien, l]) => (
+                <p key={quien} className="alergia">
+                  <Icono n="alerta" /> Persona {quien}: alergia a {l.join(", ")}
+                </p>
+              ))}
               <ul>
                 {[...c.ver].sort((a, b) => a.empieza - b.empieza).map((t) => (
                   <Linea key={t.item.id} t={t} ahora={ahora} />
@@ -81,12 +88,20 @@ export function Cocina({ estado, ahora, comandas }: { estado: Estado; ahora: num
 function Linea({ t, ahora }: { t: Turno; ahora: number }) {
   const { item } = t;
   const p = plato(item.plato);
-  const nota = item.nota && <strong className="ojo">{item.nota}</strong>;
+  const nota = (
+    <>
+      {item.asiento > 0 && <small>Persona {item.asiento}</small>}
+      {item.nota && <strong className="ojo">{item.nota}</strong>}
+    </>
+  );
   if (item.estado === "listo")
     return (
       <li className="hecho">
         <span>{p.nombre}</span>
         <em>Listo</em>
+        <button type="button" className="redondo" onClick={() => anotar({ t: "devolver", item: item.id })} aria-label={`${p.nombre} todavía no está: volver al fuego`}>
+          <Icono n="deshacer" />
+        </button>
       </li>
     );
   if (item.estado === "empezado") {
@@ -94,7 +109,8 @@ function Linea({ t, ahora }: { t: Turno; ahora: number }) {
     return (
       <li>
         <button type="button" className="fuego" onClick={() => anotar({ t: "listo", item: item.id })}>
-          <i style={{ width: `${f * 100}%` }} />
+          <i style={{ scale: `${f} 1` }} />
+          <img src={foto3d(p.id)} alt="" />
           <span>
             {p.nombre} {nota}
           </span>
@@ -108,6 +124,7 @@ function Linea({ t, ahora }: { t: Turno; ahora: number }) {
   return (
     <li>
       <button type="button" className={falta < 30000 ? "ya" : "aun"} onClick={() => anotar({ t: "empezar", item: item.id })}>
+        <img src={foto3d(p.id)} alt="" />
         <span>
           {p.nombre} {nota}
         </span>

@@ -66,3 +66,19 @@ it("sincroniza celulares, aguanta una caída y recupera lo anotado sin conexión
   await hasta(() => otraVez.b.todos().length === 2);
   expect(otraVez.b.todos()).toEqual(mozo.b.todos());
 });
+
+it("protege la página y frena a quien prueba claves", async () => {
+  const r = await fetch(`http://localhost:${PUERTO}/`);
+  if (r.ok) expect(r.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+  expect((await fetch(`http://localhost:${PUERTO}/`, { method: "POST" })).status).toBe(405);
+  const probar = (clave: string, origin?: string) =>
+    new Promise<string>((ok) => {
+      const ws = new WebSocket(`ws://localhost:${PUERTO}/?clave=${clave}`, { ...(origin && { origin }) });
+      ws.once("open", () => (ws.close(), ok("entra")));
+      ws.once("error", (e) => ok(/\d{3}/.exec(e.message)?.[0] ?? e.message));
+    });
+  expect(await probar("prueba", "http://otra-web.example")).toBe("403");
+  expect(await probar("prueba", `http://localhost:${PUERTO}`)).toBe("entra");
+  for (let i = 0; i < 8; i++) expect(await probar(`mala${i}`)).toBe("401");
+  expect(await probar("prueba")).toBe("429");
+});

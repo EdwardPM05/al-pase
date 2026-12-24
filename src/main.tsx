@@ -1,4 +1,6 @@
 import "@fontsource-variable/sofia-sans-condensed";
+import "@fontsource/shrikhand/latin.css";
+import "@fontsource/shrikhand/latin-ext.css";
 import "./estilos.css";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";

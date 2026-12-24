@@ -96,6 +96,10 @@ export function reconstruir(eventos: Evento[]): Estado {
       case "listo":
         pasar(h.item, ["marchado", "empezado"], "listo", hora);
         break;
+      case "devolver": // cocina marcó listo por error: vuelve al fuego con su hora original
+        if (items.get(h.item)?.estado === "listo") items.get(h.item)!.estado = "empezado";
+        if (items.get(h.item)?.estado === "empezado") items.get(h.item)!.desde.empezado ??= hora;
+        break;
       case "servir":
         pasar(h.item, ["listo"], "servido", hora);
         break;
@@ -113,6 +117,14 @@ export function reconstruir(eventos: Evento[]): Estado {
       case "pagar": {
         const c = cuenta(h.cuenta);
         if (c && Number.isSafeInteger(h.monto) && h.monto > 0) c.pagos.push({ monto: h.monto, medio: h.medio, de: h.de });
+        break;
+      }
+      case "mover": {
+        const c = cuenta(h.cuenta);
+        if (!c || e.mesas.has(h.mesa) || !MESAS.some((m) => m.n === h.mesa)) break;
+        e.mesas.delete(c.mesa);
+        e.mesas.set(h.mesa, c.id);
+        c.mesa = h.mesa;
         break;
       }
       case "cerrar": {

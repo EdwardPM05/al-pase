@@ -2,7 +2,9 @@ import { useState } from "react";
 import { ALERGENOS, CARTA, MESAS, plato, TIEMPOS, type Tiempo } from "../motor/carta";
 import { choques, total, type Estado, type Item } from "../motor/estado";
 import { anotar, nuevoId } from "../sala";
+import { foto3d } from "../platos3d/Plato3D";
 import { Icono, minutos, soles } from "../ui";
+import { Ficha } from "./Ficha";
 
 const DICE: Record<Item["estado"], string> = { anotado: "Anotado", marchado: "En cola", empezado: "Al fuego", listo: "Listo", servido: "Servido" };
 
@@ -12,8 +14,8 @@ export function Mesa({ estado, ahora, n }: { estado: Estado; ahora: number; n: n
   const [personas, setPersonas] = useState(Math.min(2, mesa?.sitios ?? 2));
   const [asiento, setAsiento] = useState(0);
   const [tiempo, setTiempo] = useState<Tiempo>(0);
-  const [notando, setNotando] = useState<string | null>(null);
-  const [nota, setNota] = useState("");
+  const [viendo, setViendo] = useState<string | null>(null);
+  const [mudando, setMudando] = useState(false);
 
   const cabeza = (
     <header className="titulo">
@@ -21,37 +23,65 @@ export function Mesa({ estado, ahora, n }: { estado: Estado; ahora: number; n: n
         <Icono n="volver" />
       </a>
       <h1>Mesa {n}</h1>
-      {c && <span>{minutos(ahora - c.abierta)} min</span>}
+      {c && (
+        <>
+          <p>
+            {c.personas} personas, {minutos(ahora - c.abierta)} min
+          </p>
+          <button type="button" aria-expanded={mudando} onClick={() => setMudando(!mudando)}>
+            <Icono n="mover" /> Cambiar de mesa
+          </button>
+        </>
+      )}
     </header>
   );
-  if (!mesa) return <>{cabeza}<p>Esa mesa no existe.</p></>;
+  if (!mesa) return <>{cabeza}<p className="bajo">Esa mesa no existe.</p></>;
   if (!c)
     return (
       <>
         {cabeza}
-        <p className="bajo">¿Cuántas personas son?</p>
-        <div className="numeros">
+        <h2 className="pregunta">¿Cuántas personas son?</h2>
+        <div className="comensales">
           {Array.from({ length: mesa.sitios }, (_, i) => (
             <button type="button" key={i} aria-pressed={personas === i + 1} onClick={() => setPersonas(i + 1)}>
               {i + 1}
             </button>
           ))}
         </div>
-        <button type="button" className="fuerte" onClick={() => anotar({ t: "abrir", cuenta: nuevoId(), mesa: n, personas })}>
-          Abrir mesa
+        <button type="button" className="abrir" onClick={() => anotar({ t: "abrir", cuenta: nuevoId(), mesa: n, personas })}>
+          Abrir mesa para {personas}
         </button>
       </>
     );
 
   const suyas = c.alergias[asiento] ?? [];
-  const pedir = (id: string, conNota?: string) => {
-    anotar({ t: "pedir", cuenta: c.id, item: nuevoId(), plato: id, asiento, ...(conNota && { nota: conNota.slice(0, 80) }) });
-    setNotando(null);
-    setNota("");
+  const pedir = (id: string, nota = "", cuantos = 1) => {
+    anotar(...Array.from({ length: cuantos }, () => ({ t: "pedir" as const, cuenta: c.id, item: nuevoId(), plato: id, asiento, ...(nota && { nota: nota.slice(0, 140) }) })));
+    setViendo(null);
   };
+  const porMarchar = c.items.filter((x) => x.estado === "anotado").length;
   return (
     <>
       {cabeza}
+      {mudando && (
+        <div className="mudanza">
+          <p>¿A qué mesa se cambian?</p>
+          <div className="numeros">
+            {MESAS.filter((m) => !estado.mesas.has(m.n)).map((m) => (
+              <button
+                type="button"
+                key={m.n}
+                onClick={() => {
+                  anotar({ t: "mover", cuenta: c.id, mesa: m.n });
+                  location.hash = `mesa/${m.n}`;
+                }}
+              >
+                {m.n} <small>{m.sitios} sitios</small>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="mesa">
         <section>
           <div className="asientos" role="group" aria-label="Para quién es">
@@ -81,40 +111,32 @@ export function Mesa({ estado, ahora, n }: { estado: Estado; ahora: number; n: n
               </button>
             ))}
           </div>
-          <ul className="carta">
+          <ul className={`carta${CARTA.filter((p) => p.tiempo === tiempo).length === 4 ? " cuatro" : ""}`}>
             {CARTA.filter((p) => p.tiempo === tiempo).map((p) => {
               const no = choques(c, p.id, asiento);
               const agotado = estado.agotados.has(p.id);
+              const cuantos = c.items.filter((x) => x.plato === p.id).length;
               return (
-                <li key={p.id}>
-                  <button type="button" className="plato" disabled={agotado || no.length > 0} onClick={() => pedir(p.id)}>
+                <li key={p.id} className={agotado || no.length ? "cerrado" : ""}>
+                  <button type="button" className="plato" disabled={agotado || no.length > 0} onClick={() => setViendo(p.id)}>
+                    <img src={foto3d(p.id)} alt="" width="560" height="420" />
                     <span>{p.nombre}</span>
-                    <b>{soles(p.precio)}</b>
                     <small className={no.length ? "mal" : ""}>{no.length ? `Lleva ${no.join(" y ")}` : agotado ? "Agotado" : `${p.minutos} min`}</small>
+                    <b>{soles(p.precio)}</b>
                   </button>
                   {!agotado && !no.length && (
-                    <button type="button" className="nota" onClick={() => setNotando(notando === p.id ? null : p.id)} aria-expanded={notando === p.id}>
-                      Con nota
+                    <button type="button" className="rapido" onClick={() => pedir(p.id)} aria-label={`Agregar ${p.nombre} como sale normalmente`}>
+                      <Icono n="mas" />
                     </button>
                   )}
-                  {notando === p.id && (
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        pedir(p.id, nota.trim());
-                      }}
-                    >
-                      <input autoFocus maxLength={80} value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Sin cebolla" aria-label={`Nota para ${p.nombre}`} />
-                      <button className="fuerte">Agregar</button>
-                    </form>
-                  )}
+                  {cuantos > 0 && <span className="van">Van {cuantos}</span>}
                 </li>
               );
             })}
           </ul>
         </section>
-        <section className="pedido">
-          {!c.items.length && <p className="bajo">Elige platos de la carta. Nada sale a cocina hasta que lo marches.</p>}
+        <section className="pedido" id="pedido">
+          {!c.items.length && <p className="bajo">Sin platos todavía</p>}
           {TIEMPOS.map((t, i) => {
             const items = c.items.filter((x) => x.tiempo === i);
             if (!items.length) return null;
@@ -126,6 +148,7 @@ export function Mesa({ estado, ahora, n }: { estado: Estado; ahora: number; n: n
                 <ul>
                   {items.map((x) => (
                     <li key={x.id} className={x.estado}>
+                      <img src={foto3d(x.plato)} alt="" />
                       <span>
                         {plato(x.plato).nombre}
                         <small>
@@ -162,6 +185,12 @@ export function Mesa({ estado, ahora, n }: { estado: Estado; ahora: number; n: n
           )}
         </section>
       </div>
+      {porMarchar > 0 && (
+        <button type="button" className="fuerte ver-pedido" onClick={() => document.getElementById("pedido")?.scrollIntoView({ behavior: "smooth" })}>
+          Ver pedido: {porMarchar} por marchar
+        </button>
+      )}
+      {viendo && <Ficha id={viendo} para={asiento ? `Persona ${asiento}` : "Para compartir"} cerrar={() => setViendo(null)} agregar={(nota, n) => pedir(viendo, nota, n)} />}
     </>
   );
 }
