@@ -15,6 +15,8 @@ Salón, cocina y caja de un restaurante en una sola app para celular. Los aparat
 - **Alergias por persona.** Si la persona 2 es alérgica a los mariscos, esos platos quedan bloqueados para ella y también lo que se pide para compartir.
 - **Mesas que avisan.** El color dice qué falta: recoger, marchar el siguiente tiempo o tomar el pedido.
 - **Dividir la cuenta.** Todo junto, en partes iguales o cada quien lo suyo, sin perder ni un céntimo en el redondeo.
+- **Una carta que se entiende.** Los 18 platos están hechos en 3D con código y se pueden girar; 13 llevan además una foto real. Quien viene a comer marca lo que no puede comer y la carta se lo advierte. Con `?carta` en la dirección se ve solo la carta, lista para el código QR de la mesa.
+- **Corregir sin borrar.** Cambiar de mesa, devolver al fuego un plato marcado listo por error y cobrar solo la diferencia si alguien pide algo más después de pagar.
 - **Trabajar sin conexión.** Cada celular anota en su propia bitácora y se pone al día cuando vuelve la red.
 
 ## Probarlo
@@ -47,13 +49,25 @@ Nada se sobrescribe: cada acción es un hecho que se agrega a una bitácora (`ab
 npm test
 ```
 
-Las pruebas mezclan hechos al azar entre varios aparatos y comprueban que todos terminan iguales, que la cocina nunca usa más puestos de los que tiene, y que el servidor recupera lo anotado después de una caída.
+Las pruebas mezclan hechos al azar entre varios aparatos y comprueban que todos terminan iguales, que la cocina nunca usa más puestos de los que tiene, que el servidor recupera lo anotado después de una caída y que en los platos 3D nada atraviesa la loza ni pasa del borde.
+
+### Seguridad del servidor
+
+Todo lo que llega se valida campo por campo antes de guardarse. La clave se bloquea un minuto tras ocho intentos fallidos, solo se aceptan conexiones desde la misma página, hay tope de aparatos y de mensajes, y las páginas salen con una política que no deja cargar nada de fuera.
+
+### Platos 3D
+
+`src/platos3d/recetas3d.ts` arma cada plato con piezas de `cocina3d.ts`. Después de cambiar uno, abre `/herramientas/miniaturas.html?guardar` con `npm run dev` para rehacer las imágenes de `public/platos`. En equipos lentos la carta baja la resolución o se queda con la imagen fija.
 
 ## Lo que no hace
 
 - No emite comprobantes ni se conecta con un POS: registra el medio de pago, no cobra.
 - La clave de la sala protege contra curiosos en la misma red, pero el tráfico va sin cifrar. Para usarlo fuera del local hace falta HTTPS.
 - Sin HTTPS el celular no guarda la app para abrirla sin red. Si ya está abierta, sigue funcionando.
+
+## Fotos
+
+Son de Wikimedia Commons, con licencia libre. Autoría, licencia y enlace están en `src/datos/fotos.ts` y se muestran junto a cada foto.
 
 ## Licencia
 
